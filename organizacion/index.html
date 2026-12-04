@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="dark">
+  <title>Confirmaciones de asistencia</title>
+  <style>
+    :root{font:1rem/1.5 system-ui,sans-serif;background:#241410;color:#fff4ea}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 92% 10%,#632e1c,transparent 58%)}
+    main{max-width:860px;margin:0 auto;padding:clamp(28px,6vw,64px) 20px}
+    section{background:#ffffff0b;border:1px solid #ffc7a449;border-radius:20px;padding:clamp(20px,5vw,44px)}
+    h1{font-size:clamp(2rem,7vw,3.8rem);letter-spacing:-.04em;line-height:1.04;margin:0 0 18px}
+    p{margin:0 0 18px;color:#ffe0cc}
+    .actions{display:flex;flex-wrap:wrap;gap:12px}
+    button{min-height:44px;padding:8px 17px;border-radius:100px;border:1px solid #ffbc96;background:#ffb284;color:#29150d;font:inherit;font-weight:650;cursor:pointer}
+    button:disabled{opacity:.52;cursor:default}
+    button:focus-visible{outline:2px solid #ffd1a3;outline-offset:3px}
+    .scroll{overflow:auto}
+    table{width:100%;margin-top:24px;border-collapse:collapse;text-align:left}
+    th,td{border-bottom:1px solid #ffdbc740;padding:10px 8px;vertical-align:top}
+    th{color:#ffcca9}
+    [hidden]{display:none}
+  </style>
+</head>
+<body>
+  <main>
+    <section aria-labelledby="heading">
+      <h1 id="heading">Confirmaciones de asistencia</h1>
+      <p id="status" role="status">Abriendo la lista…</p>
+      <div class="actions" hidden>
+        <button id="refresh" type="button">Actualizar lista</button>
+        <button id="download" type="button" disabled>Descargar CSV</button>
+      </div>
+      <div class="scroll">
+        <table hidden>
+          <thead><tr><th scope="col">Nombre</th><th scope="col">Apellido</th><th scope="col">Confirmó</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const endpoint = 'https://almuerzo-legacy-navidad-2026.outstandinglamp5.chatgpt.site/api/organizacion';
+    const access = location.hash.slice(1);
+    const status = document.querySelector('#status');
+    const actions = document.querySelector('.actions');
+    const refresh = document.querySelector('#refresh');
+    const download = document.querySelector('#download');
+    const table = document.querySelector('table');
+    const dateFormat = new Intl.DateTimeFormat('es-VE', {
+      dateStyle:'short', timeStyle:'short', timeZone:'America/Caracas'
+    });
+    let rows = [];
+
+    async function updateList() {
+      refresh.disabled = true;
+      status.textContent = 'Consultando las confirmaciones…';
+      try {
+        const reply = await fetch(endpoint,{
+          credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(12000),
+          headers:{Authorization:'Bearer ' + access}
+        });
+        if (reply.status === 401) {
+          status.textContent = 'Abre el enlace privado completo de organización.';
+          return;
+        }
+        if (!reply.ok) throw new Error('Lista no disponible');
+        const {confirmaciones} = await reply.json();
+        rows = confirmaciones.map(person => [person.nombre,person.apellido,dateFormat.format(new Date(person.registrado))]);
+        const entries = rows.map(values => {
+          const row = document.createElement('tr');
+          for (const value of values) row.insertCell().textContent = value;
+          return row;
+        });
+        table.tBodies[0].replaceChildren(...entries);
+        table.hidden = rows.length === 0;
+        download.disabled = rows.length === 0;
+        status.textContent = rows.length + (rows.length === 1 ? ' persona confirmada' : ' personas confirmadas');
+      } catch {
+        status.textContent = 'No pudimos actualizar la lista. Revisa la conexión y vuelve a intentarlo.';
+      } finally {
+        refresh.disabled = false;
+      }
+    }
+
+    function csvCell(value) {
+      const safe = /^[=+@-]/.test(value) ? "'" + value : value;
+      return '"' + safe.replaceAll('"','""') + '"';
+    }
+
+    download.addEventListener('click', () => {
+      const csv = ['Nombre,Apellido,Fecha y hora (Caracas)', ...rows.map(values => values.map(csvCell).join(','))].join('\r\n');
+      const url = URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'confirmaciones-legacy.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    });
+    refresh.addEventListener('click',updateList);
+    if (/^[A-Za-z0-9_-]{32}$/.test(access)) {
+      actions.hidden = false;
+      updateList();
+    } else {
+      status.textContent = 'Abre el enlace privado completo de organización.';
+    }
+  </script>
+</body>
+</html>
